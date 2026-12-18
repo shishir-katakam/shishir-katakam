@@ -50,11 +50,8 @@ def github_get(url: str, token: str | None) -> dict:
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
-    except urllib.error.HTTPError as error:
-        body = error.read().decode("utf-8", errors="replace")
-        raise SystemExit(
-            f"GitHub API request failed with HTTP {error.code}: {body[:300]}"
-        ) from error
+    except urllib.error.HTTPError:
+        raise
     except urllib.error.URLError as error:
         raise SystemExit(f"Could not reach the GitHub API: {error.reason}") from error
 
@@ -68,8 +65,29 @@ def fetch_pull_requests(token: str | None) -> list[dict]:
             "per_page": PER_PAGE,
         }
     )
-    data = github_get(f"{API_URL}?{query}", token)
-    return data.get("items", [])
+    url = f"{API_URL}?{query}"
+
+    if token:
+        try:
+            return github_get(url, token).get("items", [])
+        except urllib.error.HTTPError as error:
+            if error.code not in (401, 403):
+                body = error.read().decode("utf-8", errors="replace")
+                raise SystemExit(
+                    f"GitHub API request failed with HTTP {error.code}: {body[:300]}"
+                ) from error
+            print(
+                f"Token was rejected with HTTP {error.code}; retrying unauthenticated.",
+                file=sys.stderr,
+            )
+
+    try:
+        return github_get(url, None).get("items", [])
+    except urllib.error.HTTPError as error:
+        body = error.read().decode("utf-8", errors="replace")
+        raise SystemExit(
+            f"GitHub API request failed with HTTP {error.code}: {body[:300]}"
+        ) from error
 
 
 def pr_status(item: dict) -> str | None:
