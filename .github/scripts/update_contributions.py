@@ -56,83 +56,45 @@ def github_get(url: str, token: str | None) -> dict:
         raise SystemExit(f"Could not reach the GitHub API: {error.reason}") from error
 
 
-def fetch_pull_requests(token: str | None) -> list[dict]:
-    query = urllib.parse.urlencode(
-        {
-            "q": f"author:{USERNAME} type:pr -user:{USERNAME}",
-            "sort": "updated",
-            "order": "desc",
-            "per_page": PER_PAGE,
-        }
-    )
-    url = f"{API_URL}?{query}"
-
-    if token:
-        try:
-            return github_get(url, token).get("items", [])
-        except urllib.error.HTTPError as error:
-            if error.code not in (401, 403):
+def fetch_pr_counts(token: str | None) -> tuple[int, int]:
+    counts = []
+    for qualifier in ("is:merged", "is:open"):
+        query = urllib.parse.urlencode(
+            {
+                "q": f"author:{USERNAME} type:pr -user:{USERNAME} {qualifier}",
+                "per_page": 1,
+            }
+        )
+        url = f"{API_URL}?{query}"
+        data = None
+        if token:
+            try:
+                data = github_get(url, token)
+            except urllib.error.HTTPError as error:
+                if error.code not in (401, 403):
+                    body = error.read().decode("utf-8", errors="replace")
+                    raise SystemExit(
+                        f"GitHub API request failed with HTTP {error.code}: {body[:300]}"
+                    ) from error
+                print(
+                    f"Token was rejected with HTTP {error.code}; retrying unauthenticated.",
+                    file=sys.stderr,
+                )
+        if data is None:
+            try:
+                data = github_get(url, None)
+            except urllib.error.HTTPError as error:
                 body = error.read().decode("utf-8", errors="replace")
                 raise SystemExit(
                     f"GitHub API request failed with HTTP {error.code}: {body[:300]}"
                 ) from error
-            print(
-                f"Token was rejected with HTTP {error.code}; retrying unauthenticated.",
-                file=sys.stderr,
-            )
-
-    try:
-        return github_get(url, None).get("items", [])
-    except urllib.error.HTTPError as error:
-        body = error.read().decode("utf-8", errors="replace")
-        raise SystemExit(
-            f"GitHub API request failed with HTTP {error.code}: {body[:300]}"
-        ) from error
+        counts.append(int(data.get("total_count", 0)))
+    return counts[0], counts[1]
 
 
-def pr_status(item: dict) -> str | None:
-    pull_request = item.get("pull_request") or {}
-    if pull_request.get("merged_at"):
-        return "Merged"
-    if item.get("state") == "open":
-        return "Open"
-    return None
-
-
-def clean_title(title: str) -> str:
-    title = " ".join(title.split())
-    title = title.replace("|", "\\|")
-    if len(title) > 90:
-        title = title[:87].rstrip() + "..."
-    return title
-
-
-def format_section(items: list[dict]) -> str:
-    rows = []
-    for item in items:
-        status = pr_status(item)
-        if status is None:
-            continue
-        repo_url = item.get("repository_url", "")
-        repo = repo_url.split("/repos/", 1)[-1] if "/repos/" in repo_url else ""
-        number = item.get("number")
-        url = item.get("html_url") or f"https://github.com/{repo}/pull/{number}"
-        title = clean_title(item.get("title") or "")
-        updated = (item.get("updated_at") or "")[:10]
-        rows.append((number, repo, title, url, status, updated))
-
-    if not rows:
-        return "No open source pull requests yet. Check back soon."
-
-    lines = [
-        "| Pull Request | Repository | Status | Last Updated |",
-        "| :--- | :--- | :--- | :--- |",
-    ]
-    for number, repo, title, url, status, updated in rows:
-        lines.append(
-            f"| [#{number} {title}]({url}) | [{repo}](https://github.com/{repo}) | {status} | {updated} |"
-        )
-    return "\n".join(lines)
+def format_section(merged_count: int, open_count: int) -> str:
+    total = merged_count + open_count
+    return f"**{total}** external PRs (**{merged_count}** merged, **{open_count}** open)<br/>"
 
 
 def update_readme(section: str) -> bool:
@@ -156,8 +118,8 @@ def update_readme(section: str) -> bool:
 
 def main() -> int:
     token = get_token()
-    items = fetch_pull_requests(token)
-    section = format_section(items)
+    merged_count, open_count = fetch_pr_counts(token)
+    section = format_section(merged_count, open_count)
     update_readme(section)
     return 0
 
