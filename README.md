@@ -13,7 +13,7 @@ Summer of AI Intern at Viswam AI, IIIT-Hyderabad, Swecha (Mar 2025)
 ## Open Source Contributions
 
 <!-- OSS-CONTRIBUTIONS:START -->
-**4** external PRs (**3** merged, **1** open)<br/>
+**8** external PRs (**6** merged, **2** open)<br/>
 <!-- OSS-CONTRIBUTIONS:END -->
 
 <sub><i>Updated automatically every 6 hours</i></sub>
